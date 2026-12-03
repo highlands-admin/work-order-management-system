@@ -62,7 +62,7 @@ const EVENT_FLYER: MarketingQuestionSet = {
       key: 'event_name',
       kind: 'text',
       label: 'Name of event',
-      help: "Ex: Spring Fling, Chili Cook-Off, Monster Mash Costume Party, Mother's Day Garden ParTEA",
+      help: "Ex: Spring Fling, Chili Cook-Off, Monster Mash Costume Party, Mother's Day Garden Party",
       required: true,
       maxLength: 200,
     },
