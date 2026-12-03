@@ -196,7 +196,13 @@ export function MarketingFields({
         </Field>
       ) : null}
 
-      {questionSet ? (
+      {!requestType ? (
+        // Nothing below the type until one is picked, so the questions shown
+        // always match the request type.
+        <p className="text-sm text-muted-foreground">
+          Choose a type of request to see its questions.
+        </p>
+      ) : questionSet ? (
         <QuestionSetFields
           // Remount when the type changes so each set starts from its own
           // saved answers.

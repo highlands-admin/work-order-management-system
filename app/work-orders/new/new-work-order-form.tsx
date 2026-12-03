@@ -341,7 +341,7 @@ function NewWorkOrderFormInner({
           )
         }
         const needsBrief =
-          !requestType ||
+          !!requestType &&
           !MARKETING_BRIEF_EXEMPT_REQUEST_TYPES.has(
             requestType as MarketingRequestType
           )
