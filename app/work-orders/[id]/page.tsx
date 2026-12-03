@@ -37,6 +37,7 @@ import {
   type AssignableUser,
 } from '@/lib/work-orders/assignable-users'
 import { getProperties } from '@/lib/work-orders/fetch-properties'
+import { marketingDetailRows } from '@/lib/work-orders/marketing-questions'
 import { propertyLabel, toPropertyLabels } from '@/lib/work-orders/properties'
 
 import { NotesSection, type NoteRow } from '../notes-section'
@@ -86,6 +87,7 @@ type WorkOrderRow = {
   marketing_key_message: string | null
   marketing_size_format: string[] | null
   marketing_size_format_other: string | null
+  marketing_details: Record<string, string | string[]> | null
   rejected_reason: string | null
   rejected_at: string | null
   rejected_by: string | null
@@ -124,7 +126,7 @@ export default async function WorkOrderDetailPage({
     supabase
       .from('work_orders')
       .select(
-        'id, work_order_code, title, category, status, property, unit_number, priority, due_at, description, resolution, assigned_to, validated_by, created_by, updated_by, reported_by_name, reported_by_email, reported_by_phone, it_request_type, marketing_request_type, marketing_request_type_other, marketing_event_name, marketing_target_audience, marketing_target_audience_other, marketing_key_message, marketing_size_format, marketing_size_format_other, rejected_reason, rejected_at, rejected_by, provider, recurring_work_order_id, recurring:recurring_work_orders(frequency, next_due_at), created_at, updated_at'
+        'id, work_order_code, title, category, status, property, unit_number, priority, due_at, description, resolution, assigned_to, validated_by, created_by, updated_by, reported_by_name, reported_by_email, reported_by_phone, it_request_type, marketing_request_type, marketing_request_type_other, marketing_event_name, marketing_target_audience, marketing_target_audience_other, marketing_key_message, marketing_size_format, marketing_size_format_other, marketing_details, rejected_reason, rejected_at, rejected_by, provider, recurring_work_order_id, recurring:recurring_work_orders(frequency, next_due_at), created_at, updated_at'
       )
       .eq('id', id)
       .maybeSingle<WorkOrderRow>(),
@@ -154,6 +156,11 @@ export default async function WorkOrderDetailPage({
   }
 
   if (!data) notFound()
+
+  const marketingRows = marketingDetailRows(
+    data.marketing_request_type,
+    data.marketing_details
+  )
 
   const userById = new Map<string, AssignableUser>(
     assignableUsers.map((u) => [u.user_id, u])
@@ -322,9 +329,24 @@ export default async function WorkOrderDetailPage({
                     data.marketing_request_type_other
                   )}
                 </DetailItem>
-                {/* A business card carries only the request type; the rest of
-                    the brief is not collected, so those rows are omitted. */}
-                {data.marketing_request_type !== 'business_card' ? (
+                {/* Request types with their own question set show its answers.
+                    Older work orders of those types predate the questions: an
+                    event flyer shows the brief it was filed with, a business
+                    card carried only its type. */}
+                {marketingRows.length > 0 ? (
+                  marketingRows.map((row) => (
+                    <div
+                      key={row.key}
+                      className={row.long ? 'sm:col-span-2' : undefined}
+                    >
+                      <DetailItem label={row.label}>
+                        <span className="whitespace-pre-line text-foreground/90">
+                          {row.value}
+                        </span>
+                      </DetailItem>
+                    </div>
+                  ))
+                ) : data.marketing_request_type !== 'business_card' ? (
                   <>
                     <DetailItem label="Name or title of event">
                       {data.marketing_event_name ?? <Empty />}

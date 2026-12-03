@@ -71,6 +71,11 @@ import {
   saveDraft,
   type WorkOrderDraft,
 } from '@/lib/work-orders/draft'
+import {
+  marketingQuestionSet,
+  readMarketingAnswers,
+  validateMarketingAnswers,
+} from '@/lib/work-orders/marketing-questions'
 
 import { initialAuthState, type AuthState } from '../../(auth)/auth-state'
 import { createWorkOrderAction } from '../actions'
@@ -116,6 +121,7 @@ const STEPS = [
 ] as const
 
 const LAST_STEP = STEPS.length - 1
+const DETAILS_STEP = STEPS.findIndex((s) => s.title === 'Details')
 
 type ReporterDefaults = {
   name?: string
@@ -284,8 +290,12 @@ function NewWorkOrderFormInner({
     // user sees what needs fixing.
     if (state.status === 'error' && state.fieldErrors) {
       const fieldErrors = state.fieldErrors
-      const errorStep = STEPS.findIndex((s) =>
-        s.fields.some((f) => fieldErrors[f])
+      // Marketing question-set answers (md_*) live on the Details step.
+      const errorStep = STEPS.findIndex(
+        (s, i) =>
+          s.fields.some((f) => fieldErrors[f]) ||
+          (i === DETAILS_STEP &&
+            Object.keys(fieldErrors).some((f) => f.startsWith('md_')))
       )
       if (errorStep >= 0) setStep(errorStep)
     }
@@ -321,7 +331,15 @@ function NewWorkOrderFormInner({
         } else if (requestType === 'other' && !val('marketingRequestTypeOther')) {
           errors.marketingRequestTypeOther = 'Describe the type of request'
         }
-        // Business cards skip the rest of the brief; everything else requires it.
+        // Types with their own question set answer it instead of the brief.
+        const questionSet = marketingQuestionSet(requestType)
+        if (questionSet) {
+          Object.assign(
+            errors,
+            validateMarketingAnswers(questionSet, readMarketingAnswers(fd))
+              .errors
+          )
+        }
         const needsBrief =
           !requestType ||
           !MARKETING_BRIEF_EXEMPT_REQUEST_TYPES.has(

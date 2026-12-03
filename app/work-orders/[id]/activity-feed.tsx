@@ -51,6 +51,7 @@ const FIELD_LABELS: Record<string, string> = {
   marketing_key_message: 'Marketing · key message',
   marketing_size_format: 'Marketing · size / format',
   marketing_size_format_other: 'Marketing · other size / format',
+  marketing_details: 'Marketing · request details',
 }
 
 // Long free-text fields: show that they changed, not a noisy full-text diff.
@@ -59,6 +60,8 @@ const LONG_FIELDS = new Set([
   'resolution',
   'rejected_reason',
   'marketing_key_message',
+  // A JSON object of question-set answers; a diff of it would be unreadable.
+  'marketing_details',
 ])
 
 // Fields omitted from the diff. rejected_at / rejected_by are bookkeeping

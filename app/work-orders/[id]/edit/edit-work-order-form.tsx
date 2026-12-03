@@ -85,6 +85,7 @@ type WorkOrder = {
   marketing_key_message: string | null
   marketing_size_format: string[] | null
   marketing_size_format_other: string | null
+  marketing_details: Record<string, string | string[]> | null
 }
 
 // The save button renders outside the <form> element so the notes section
@@ -191,6 +192,7 @@ export function EditWorkOrderForm({
     keyMessage: workOrder.marketing_key_message ?? '',
     sizeFormat: workOrder.marketing_size_format ?? [],
     sizeFormatOther: workOrder.marketing_size_format_other ?? '',
+    details: workOrder.marketing_details ?? {},
   }
 
   return (

@@ -26,6 +26,17 @@ import {
   MARKETING_TARGET_AUDIENCES,
   MARKETING_TARGET_AUDIENCE_LABELS,
 } from '@/lib/schemas/work-order'
+import {
+  detailsToAnswers,
+  fieldName,
+  isQuestionShown,
+  marketingQuestionSet,
+  otherFieldName,
+  type MarketingAnswers,
+  type MarketingDetails,
+  type MarketingQuestion,
+  type MarketingQuestionSet,
+} from '@/lib/work-orders/marketing-questions'
 
 import type { AuthState } from '../(auth)/auth-state'
 
@@ -38,6 +49,8 @@ export type MarketingDefaults = {
   keyMessage: string
   sizeFormat: string[]
   sizeFormatOther: string
+  // Answers to the request type's own question set, if it has one.
+  details: MarketingDetails
 }
 
 export const emptyMarketingDefaults: MarketingDefaults = {
@@ -49,6 +62,7 @@ export const emptyMarketingDefaults: MarketingDefaults = {
   keyMessage: '',
   sizeFormat: [],
   sizeFormatOther: '',
+  details: {},
 }
 
 // AuthState echoes multi-selects back as a comma-joined string. Split the named
@@ -123,10 +137,10 @@ export function MarketingFields({
     markEdited('marketingSizeFormat')
   }
 
-  // A business card needs only the request type, so the rest of the brief is
-  // hidden. The hidden inputs are unmounted, so their values are not submitted
-  // and the server skips validating them for this request type.
-  const isBusinessCard = requestType === 'business_card'
+  // Request types with their own question set (event flyers, business cards)
+  // ask it in place of the generic brief. The brief inputs are unmounted, so
+  // their values are not submitted and the server skips validating them.
+  const questionSet = marketingQuestionSet(requestType)
 
   return (
     <FieldGroup className="flex flex-col gap-5">
@@ -182,7 +196,18 @@ export function MarketingFields({
         </Field>
       ) : null}
 
-      {!isBusinessCard ? (
+      {questionSet ? (
+        <QuestionSetFields
+          // Remount when the type changes so each set starts from its own
+          // saved answers.
+          key={requestType}
+          set={questionSet}
+          state={state}
+          defaults={detailsToAnswers(defaults.details)}
+          markEdited={markEdited}
+          getError={getError}
+        />
+      ) : (
         <>
           <Field data-invalid={eventNameError ? 'true' : undefined}>
             <FieldLabel htmlFor="marketingEventName">
@@ -312,8 +337,196 @@ export function MarketingFields({
             </Field>
           ) : null}
         </>
-      ) : null}
+      )}
     </FieldGroup>
+  )
+}
+
+// The value a form field starts with: what the user just submitted (or a saved
+// draft) wins over what is stored on the work order. Multi-value answers are
+// comma-joined in AuthState.values.
+function initialAnswer(
+  state: AuthState,
+  defaults: MarketingAnswers,
+  name: string
+): string | string[] | undefined {
+  return state.values?.[name] ?? defaults[name]
+}
+
+function initialChoices(
+  set: MarketingQuestionSet,
+  state: AuthState,
+  defaults: MarketingAnswers
+): Record<string, string[]> {
+  const choices: Record<string, string[]> = {}
+  for (const q of set.questions) {
+    if (q.kind !== 'radio' && q.kind !== 'checkbox') continue
+    const value = initialAnswer(state, defaults, fieldName(q.key))
+    choices[q.key] =
+      value === undefined
+        ? []
+        : (Array.isArray(value) ? value : value.split(',')).filter(
+            (v) => v.length > 0
+          )
+  }
+  return choices
+}
+
+function QuestionSetFields({
+  set,
+  state,
+  defaults,
+  markEdited,
+  getError,
+}: {
+  set: MarketingQuestionSet
+  state: AuthState
+  defaults: MarketingAnswers
+  markEdited: (name: string) => void
+  getError: (name: string) => string | undefined
+}) {
+  // Choice answers are controlled because they show and hide follow-up
+  // questions and "other" boxes. Text answers stay uncontrolled.
+  const [storedState, setStoredState] = useState(state)
+  const [choices, setChoices] = useState(() =>
+    initialChoices(set, state, defaults)
+  )
+  if (storedState !== state) {
+    setStoredState(state)
+    setChoices(initialChoices(set, state, defaults))
+  }
+
+  function pick(q: MarketingQuestion, value: string, checked: boolean) {
+    setChoices((prev) => {
+      const current = prev[q.key] ?? []
+      const next =
+        q.kind === 'checkbox'
+          ? checked
+            ? [...current, value]
+            : current.filter((v) => v !== value)
+          : [value]
+      return { ...prev, [q.key]: next }
+    })
+    markEdited(fieldName(q.key))
+  }
+
+  const textDefault = (name: string) => {
+    const value = initialAnswer(state, defaults, name)
+    return Array.isArray(value) ? value.join(', ') : (value ?? '')
+  }
+
+  return (
+    <>
+      {set.intro ? (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/30 dark:text-amber-300">
+          {set.intro}
+        </p>
+      ) : null}
+      {set.questions.map((q) => {
+        if (!isQuestionShown(q, choices)) return null
+        const name = fieldName(q.key)
+        const error = getError(name)
+
+        if (q.kind === 'radio' || q.kind === 'checkbox') {
+          const picked = choices[q.key] ?? []
+          const otherName = otherFieldName(q.key)
+          const otherError = getError(otherName)
+          return (
+            <div key={q.key} className="flex flex-col gap-5">
+              <Field data-invalid={error ? 'true' : undefined}>
+                <FieldLabel>
+                  {q.label} {q.required ? <Required /> : null}
+                </FieldLabel>
+                {q.help ? <FieldDescription>{q.help}</FieldDescription> : null}
+                <div
+                  role={q.kind === 'radio' ? 'radiogroup' : 'group'}
+                  aria-label={q.label}
+                  className={
+                    q.options.length <= 2
+                      ? 'flex flex-wrap gap-x-6 gap-y-2'
+                      : 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+                  }
+                >
+                  {q.options.map((o) => (
+                    <label
+                      key={o.value}
+                      className="flex items-center gap-2 text-sm text-foreground"
+                    >
+                      <input
+                        type={q.kind}
+                        name={name}
+                        value={o.value}
+                        checked={picked.includes(o.value)}
+                        onChange={(e) => pick(q, o.value, e.target.checked)}
+                        className={
+                          q.kind === 'radio'
+                            ? 'h-4 w-4 border-input text-primary focus:ring-2 focus:ring-ring'
+                            : 'h-4 w-4 rounded border-input text-primary focus:ring-2 focus:ring-ring'
+                        }
+                      />
+                      {o.label}
+                    </label>
+                  ))}
+                </div>
+                <FieldError>{error}</FieldError>
+              </Field>
+              {picked.includes('other') ? (
+                <Field data-invalid={otherError ? 'true' : undefined}>
+                  <FieldLabel htmlFor={otherName}>
+                    {q.otherLabel ?? 'Other'} <Required />
+                  </FieldLabel>
+                  <Input
+                    id={otherName}
+                    name={otherName}
+                    autoComplete="off"
+                    defaultValue={textDefault(otherName)}
+                    onChange={() => markEdited(otherName)}
+                    aria-invalid={otherError ? true : undefined}
+                  />
+                  <FieldError>{otherError}</FieldError>
+                </Field>
+              ) : null}
+            </div>
+          )
+        }
+
+        return (
+          <Field key={q.key} data-invalid={error ? 'true' : undefined}>
+            <FieldLabel htmlFor={name}>
+              {q.label} {q.required ? <Required /> : null}
+            </FieldLabel>
+            {q.help ? <FieldDescription>{q.help}</FieldDescription> : null}
+            {q.kind === 'textarea' ? (
+              <Textarea
+                id={name}
+                name={name}
+                rows={3}
+                defaultValue={textDefault(name)}
+                onChange={() => markEdited(name)}
+                aria-invalid={error ? true : undefined}
+              />
+            ) : (
+              <Input
+                id={name}
+                name={name}
+                type={q.kind}
+                autoComplete="off"
+                className={
+                  q.kind === 'date' || q.kind === 'time'
+                    ? 'w-full sm:max-w-xs'
+                    : undefined
+                }
+                defaultValue={textDefault(name)}
+                onChange={() => markEdited(name)}
+                aria-invalid={error ? true : undefined}
+                placeholder={'placeholder' in q ? q.placeholder : undefined}
+              />
+            )}
+            <FieldError>{error}</FieldError>
+          </Field>
+        )
+      })}
+    </>
   )
 }
 

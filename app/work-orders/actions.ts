@@ -33,6 +33,14 @@ import {
 import { createClient } from '@/lib/supabase/server'
 import { syncWorkOrderAttachments } from '@/lib/work-orders/attachments'
 import { fetchAssignableUsers } from '@/lib/work-orders/assignable-users'
+import {
+  echoMarketingAnswers,
+  marketingQuestionSet,
+  readMarketingAnswers,
+  validateMarketingAnswers,
+  type MarketingAnswers,
+  type MarketingDetails,
+} from '@/lib/work-orders/marketing-questions'
 import { getCategoryApprovers } from '@/lib/work-orders/category-approvers'
 import {
   fetchDefaultAssigneeRules,
@@ -261,6 +269,66 @@ function formError(
   return { status: 'error', fieldErrors, values, message }
 }
 
+// A marketing request type with its own question set is answered in md_*
+// fields. Validate them for the chosen type; details is null when the type has
+// no question set (or the work order is not marketing), meaning the generic
+// brief applies.
+function readMarketingDetails(
+  category: string,
+  requestType: string,
+  formData: FormData
+): {
+  answers: MarketingAnswers
+  details: MarketingDetails | null
+  errors: Record<string, string[]>
+} {
+  const answers = readMarketingAnswers(formData)
+  const set = category === 'marketing' ? marketingQuestionSet(requestType) : null
+  if (!set) return { answers, details: null, errors: {} }
+  const result = validateMarketingAnswers(set, answers)
+  const errors: Record<string, string[]> = {}
+  for (const [name, message] of Object.entries(result.errors)) {
+    errors[name] = [message]
+  }
+  return { answers, details: result.details, errors }
+}
+
+// The marketing columns written on create and update. A request type with a
+// question set stores its answers in marketing_details and leaves the generic
+// brief columns empty; every other type keeps the brief.
+function marketingColumns(
+  data: {
+    marketingRequestType?: string
+    marketingRequestTypeOther?: string
+    marketingEventName?: string
+    marketingTargetAudience?: string[]
+    marketingTargetAudienceOther?: string
+    marketingKeyMessage?: string
+    marketingSizeFormat?: string[]
+    marketingSizeFormatOther?: string
+  },
+  details: MarketingDetails | null
+) {
+  const brief = details === null
+  return {
+    marketing_request_type: data.marketingRequestType ?? null,
+    marketing_request_type_other: data.marketingRequestTypeOther ?? null,
+    marketing_event_name: brief ? (data.marketingEventName ?? null) : null,
+    marketing_target_audience: brief
+      ? (data.marketingTargetAudience ?? null)
+      : null,
+    marketing_target_audience_other: brief
+      ? (data.marketingTargetAudienceOther ?? null)
+      : null,
+    marketing_key_message: brief ? (data.marketingKeyMessage ?? null) : null,
+    marketing_size_format: brief ? (data.marketingSizeFormat ?? null) : null,
+    marketing_size_format_other: brief
+      ? (data.marketingSizeFormatOther ?? null)
+      : null,
+    marketing_details: details,
+  }
+}
+
 export async function createWorkOrderAction(
   _prev: AuthState,
   formData: FormData
@@ -311,6 +379,11 @@ export async function createWorkOrderAction(
       formData.get('marketingSizeFormatOther') ?? ''
     ),
   }
+  const marketing = readMarketingDetails(
+    raw.category,
+    raw.marketingRequestType,
+    formData
+  )
   // AuthState.values is a flat string map, so the multi-selects are echoed back
   // as comma-joined strings for the form to re-hydrate on validation errors.
   const values = {
@@ -319,11 +392,18 @@ export async function createWorkOrderAction(
     marketingSizeFormat: marketingSizeFormat.join(','),
     reminderLeadDays: reminderLeadDays.join(','),
     notifyRecipients: notifyRecipients.join(','),
+    ...echoMarketingAnswers(marketing.answers),
   }
 
   const parsed = createWorkOrderSchema.safeParse(raw)
-  if (!parsed.success) {
-    return formError(z4FieldErrors(parsed.error), values)
+  if (!parsed.success || Object.keys(marketing.errors).length > 0) {
+    return formError(
+      {
+        ...(parsed.success ? {} : z4FieldErrors(parsed.error)),
+        ...marketing.errors,
+      },
+      values
+    )
   }
 
   const supabase = await createClient()
@@ -429,16 +509,7 @@ export async function createWorkOrderAction(
       reported_by_name: parsed.data.reportedByName ?? null,
       reported_by_email: parsed.data.reportedByEmail ?? null,
       reported_by_phone: parsed.data.reportedByPhone ?? null,
-      marketing_request_type: parsed.data.marketingRequestType ?? null,
-      marketing_request_type_other:
-        parsed.data.marketingRequestTypeOther ?? null,
-      marketing_event_name: parsed.data.marketingEventName ?? null,
-      marketing_target_audience: parsed.data.marketingTargetAudience ?? null,
-      marketing_target_audience_other:
-        parsed.data.marketingTargetAudienceOther ?? null,
-      marketing_key_message: parsed.data.marketingKeyMessage ?? null,
-      marketing_size_format: parsed.data.marketingSizeFormat ?? null,
-      marketing_size_format_other: parsed.data.marketingSizeFormatOther ?? null,
+      ...marketingColumns(parsed.data, marketing.details),
       status: initialStatus,
       assigned_to: assignedTo ?? null,
       notify_recipients: parsed.data.notifyRecipients,
@@ -576,16 +647,28 @@ export async function updateWorkOrderAction(
       formData.get('marketingSizeFormatOther') ?? ''
     ),
   }
+  const marketing = readMarketingDetails(
+    raw.category,
+    raw.marketingRequestType,
+    formData
+  )
   const values = {
     ...raw,
     marketingTargetAudience: marketingTargetAudience.join(','),
     marketingSizeFormat: marketingSizeFormat.join(','),
     notifyRecipients: notifyRecipients.join(','),
+    ...echoMarketingAnswers(marketing.answers),
   }
 
   const parsed = updateWorkOrderSchema.safeParse(raw)
-  if (!parsed.success) {
-    return formError(z4FieldErrors(parsed.error), values)
+  if (!parsed.success || Object.keys(marketing.errors).length > 0) {
+    return formError(
+      {
+        ...(parsed.success ? {} : z4FieldErrors(parsed.error)),
+        ...marketing.errors,
+      },
+      values
+    )
   }
 
   const supabase = await createClient()
@@ -663,16 +746,7 @@ export async function updateWorkOrderAction(
       resolution: parsed.data.resolution ?? null,
       validated_by: parsed.data.validatedBy ?? null,
       it_request_type: parsed.data.itRequestType ?? null,
-      marketing_request_type: parsed.data.marketingRequestType ?? null,
-      marketing_request_type_other:
-        parsed.data.marketingRequestTypeOther ?? null,
-      marketing_event_name: parsed.data.marketingEventName ?? null,
-      marketing_target_audience: parsed.data.marketingTargetAudience ?? null,
-      marketing_target_audience_other:
-        parsed.data.marketingTargetAudienceOther ?? null,
-      marketing_key_message: parsed.data.marketingKeyMessage ?? null,
-      marketing_size_format: parsed.data.marketingSizeFormat ?? null,
-      marketing_size_format_other: parsed.data.marketingSizeFormatOther ?? null,
+      ...marketingColumns(parsed.data, marketing.details),
       assigned_to: assignedTo ?? null,
       notify_recipients: parsed.data.notifyRecipients,
       updated_by: claims.sub,

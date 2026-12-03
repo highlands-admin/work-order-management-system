@@ -217,11 +217,17 @@ export const IT_REQUEST_TYPE_LABELS: Record<ITRequestType, string> = {
   projects: 'Projects',
 }
 
+// Keys are stored on work orders and never shown, so a rename changes only the
+// label: monthly_special reads as Marketing Specials and informational_flyer as
+// Marketing Materials. Order matches the marketing team's list.
 export const MARKETING_REQUEST_TYPES = [
   'event_flyer',
   'monthly_special',
   'informational_flyer',
+  'social_media_post',
   'business_card',
+  'marketing_merch',
+  'stationery',
   'other',
 ] as const
 
@@ -229,17 +235,22 @@ export type MarketingRequestType = (typeof MARKETING_REQUEST_TYPES)[number]
 
 export const MARKETING_REQUEST_TYPE_LABELS: Record<MarketingRequestType, string> = {
   event_flyer: 'Event Flyer',
-  monthly_special: 'Monthly Special',
-  informational_flyer: 'Informational Flyer',
-  business_card: 'Business Card',
+  monthly_special: 'Marketing Specials',
+  informational_flyer: 'Marketing Materials (brochure, tour packet, flyer for EBDs, etc.)',
+  social_media_post: 'Social Media Post',
+  business_card: 'Business Cards',
+  marketing_merch: 'Highlands Marketing Merch',
+  stationery: 'Stickers, Thank You Cards, Gift Tags, etc.',
   other: 'Other',
 }
 
-// A business card needs only the request type. The rest of the marketing brief
-// (event name, audience, key message, size/format) is hidden in the form and
-// skipped in validation for this request type.
+// Request types with their own question set (MARKETING_QUESTION_SETS in
+// lib/work-orders/marketing-questions.ts) skip the generic marketing brief
+// (event name, audience, key message, size/format): it is hidden in the form
+// and skipped in validation. Their answers go in marketing_details instead.
+// Keep this in step with the keys of MARKETING_QUESTION_SETS.
 export const MARKETING_BRIEF_EXEMPT_REQUEST_TYPES = new Set<MarketingRequestType>(
-  ['business_card']
+  ['event_flyer', 'business_card']
 )
 
 export const MARKETING_TARGET_AUDIENCES = [
@@ -428,7 +439,7 @@ function requireMarketingFields<
       })
     }
 
-    // Business cards skip the rest of the brief; everything else requires it.
+    // Types with their own question set skip the brief; the rest require it.
     const needsBrief =
       !data.marketingRequestType ||
       !MARKETING_BRIEF_EXEMPT_REQUEST_TYPES.has(data.marketingRequestType)
