@@ -17,7 +17,9 @@
 --    Closed only for that community's reviewer or backup (from Completed), or
 --    an organization owner (from any status). Communities with no reviewer set
 --    keep the old rule: administrators close. Applies to the maintenance
---    category only, and only to changes made from now on.
+--    category only, and only going forward: a work order that was already
+--    Completed before this change (review_requested_at is null) is not sent for
+--    review and closes under the old rules.
 -- 4. An update policy so a reviewer whose role is not administrator (and who is
 --    not the creator or assignee) can close or send back completed work.
 --
@@ -141,7 +143,8 @@ comment on column public.work_orders.review_requested_at is
 
 create index work_orders_awaiting_review_idx
   on public.work_orders (organization_id, property)
-  where category = 'maintenance' and status = 'done';
+  where category = 'maintenance' and status = 'done'
+    and review_requested_at is not null;
 
 -- ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -187,6 +190,7 @@ as $$
       where w.organization_id = public.current_org_id()
         and w.category = 'maintenance'
         and w.status = 'done'
+        and w.review_requested_at is not null
         and auth.uid() in (mr.reviewer_id, mr.backup_id)
     )
   end;
@@ -220,7 +224,7 @@ as $$
   select
     w.id, w.work_order_code, w.title, w.property, p.name, w.unit_number,
     w.recurring_work_order_id is not null,
-    coalesce(w.review_requested_at, w.updated_at),
+    w.review_requested_at,
     ru.email::text, ru.raw_user_meta_data ->> 'first_name',
     bu.email::text, bu.raw_user_meta_data ->> 'first_name'
   from public.work_orders w
@@ -231,7 +235,8 @@ as $$
   join auth.users ru on ru.id = mr.reviewer_id
   left join auth.users bu on bu.id = mr.backup_id
   where w.category = 'maintenance' and w.status = 'done'
-  order by w.review_requested_at nulls first;
+    and w.review_requested_at is not null
+  order by w.review_requested_at;
 $$;
 
 revoke all on function public.maintenance_reviews_pending() from public, anon, authenticated;
@@ -288,6 +293,11 @@ begin
     -- Organization owners may close directly, and are recorded as validator.
     if public.is_org_owner() then
       new.validated_by := v_uid;
+      return new;
+    end if;
+
+    -- Completed before this rule existed: closes under the old rules.
+    if old.status = 'done' and old.review_requested_at is null then
       return new;
     end if;
 

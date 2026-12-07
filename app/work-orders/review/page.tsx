@@ -52,6 +52,7 @@ export default async function ReviewQueuePage() {
           .eq('category', 'maintenance')
           .eq('status', 'done')
           .in('property', myProperties)
+          .not('review_requested_at', 'is', null)
           .order('review_requested_at', { ascending: true, nullsFirst: true })
           .limit(500)
           .returns<Row[]>()

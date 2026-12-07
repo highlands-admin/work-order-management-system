@@ -234,7 +234,9 @@ export default async function WorkOrderDetailPage({
     data.category === 'maintenance'
       ? reviewers.find((r) => r.property === data.property)
       : undefined
-  const showReviewPanel = data.status === 'done' && !!communityReviewer
+  // Only work Completed under the review rule waits for review.
+  const showReviewPanel =
+    data.status === 'done' && !!communityReviewer && !!data.review_requested_at
   const isOverdue = computeIsOverdue(data.due_at, data.status)
   const timeZone = await getTimeZone()
   const propertyLabels = toPropertyLabels(await getProperties())

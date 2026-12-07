@@ -111,6 +111,8 @@ export type WorkOrderListItem = {
   description?: string | null
   unit_number?: string | null
   search_text?: string | null
+  // Loaded on the board only: maintenance close rules depend on it.
+  review_requested_at?: string | null
 }
 
 type Column = {

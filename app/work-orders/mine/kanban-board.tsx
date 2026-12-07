@@ -208,6 +208,7 @@ export function KanbanBoard({
         category: card.category,
         property: card.property,
         status: from,
+        review_requested_at: card.review_requested_at ?? null,
       })
       if (mode === 'blocked') {
         setError(MAINTENANCE_CLOSE_BLOCKED_MESSAGE)

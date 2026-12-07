@@ -71,6 +71,13 @@ type ClosableWorkOrder = {
   category: WorkOrderCategory | string
   property: string | null
   status: WorkOrderStatus
+  // Set when the work order reached Completed under the review rule. A
+  // Completed work order without it predates the rule and closes the old way.
+  review_requested_at?: string | null
+}
+
+function isLegacyCompleted(workOrder: ClosableWorkOrder): boolean {
+  return workOrder.status === 'done' && workOrder.review_requested_at === null
 }
 
 // Whether the maintenance review rule decides who closes this work order.
@@ -93,6 +100,7 @@ export function canCloseWorkOrder(
 ): boolean {
   if (workOrder.category !== 'maintenance') return true
   if (policy.isOwner) return true
+  if (isLegacyCompleted(workOrder)) return true
   if (!isUnderMaintenanceReview(policy, workOrder)) return policy.isAdmin
   return (
     policy.reviewProperties.includes(workOrder.property ?? '') &&
@@ -124,6 +132,7 @@ export function closeModeFor(
 ): CloseMode {
   if (!canCloseWorkOrder(policy, workOrder)) return 'blocked'
   if (workOrder.category !== 'maintenance') return 'normal'
+  if (!policy.isOwner && isLegacyCompleted(workOrder)) return 'normal'
   // Owners and reviewers are recorded as the validator by the database.
   if (policy.isOwner || isUnderMaintenanceReview(policy, workOrder)) return 'self'
   return 'normal'
