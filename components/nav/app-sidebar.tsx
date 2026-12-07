@@ -15,6 +15,7 @@ import {
   RiNotification3Line,
   RiRepeatLine,
   RiShieldCheckLine,
+  RiShieldUserLine,
   RiUser3Line,
   RiUserFollowLine,
 } from '@remixicon/react'
@@ -83,6 +84,11 @@ const adminItems: NavItem[] = [
     href: '/admin/default-assignees',
     icon: RiUserFollowLine,
   },
+  {
+    title: 'Maintenance Reviewers',
+    href: '/admin/maintenance-reviewers',
+    icon: RiShieldUserLine,
+  },
 ]
 
 export function AppSidebar({
@@ -105,6 +111,22 @@ export function AppSidebar({
       .is('read_at', null)
       .then(({ count }) => {
         if (active) setUnreadCount(count ?? 0)
+      })
+    return () => {
+      active = false
+    }
+  }, [pathname])
+
+  // Maintenance reviewers (community Executive Directors and backups) get a
+  // "Waiting for My Review" link with the count. The RPC returns null for
+  // people who review no community, which hides the link.
+  const [reviewCount, setReviewCount] = useState<number | null>(null)
+  useEffect(() => {
+    let active = true
+    createClient()
+      .rpc('my_maintenance_review_count')
+      .then(({ data }) => {
+        if (active) setReviewCount(typeof data === 'number' ? data : null)
       })
     return () => {
       active = false
@@ -242,6 +264,17 @@ export function AppSidebar({
               {workOrderNav.map((item) => (
                 <NavMenuItem key={item.href} item={item} pathname={pathname} />
               ))}
+              {reviewCount !== null ? (
+                <NavMenuItem
+                  item={{
+                    title: 'Waiting for My Review',
+                    href: '/work-orders/review',
+                    icon: RiShieldUserLine,
+                  }}
+                  pathname={pathname}
+                  badge={reviewCount}
+                />
+              ) : null}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

@@ -19,6 +19,12 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState, useTransition } from 'react'
 
 import { CloseDialog } from '@/components/work-orders/close-dialog'
+import {
+  MAINTENANCE_CLOSE_BLOCKED_MESSAGE,
+  closeModeFor,
+  type CloseMode,
+  type MaintenanceClosePolicy,
+} from '@/lib/work-orders/maintenance-review'
 import { ResolutionDialog } from '@/components/work-orders/resolution-dialog'
 import { PriorityBadge } from '@/components/work-orders/work-order-badge'
 import { formatDate } from '@/lib/datetime/format'
@@ -61,6 +67,8 @@ export function KanbanBoard({
   users,
   visibleColumns,
   emptyMessage,
+  closePolicy,
+  selfLabel,
 }: {
   workOrders: WorkOrderListItem[]
   timeZone: string
@@ -72,6 +80,9 @@ export function KanbanBoard({
   // Shown in place of the columns when nothing is assigned (or filters match
   // nothing).
   emptyMessage: string
+  // Maintenance work orders close only through the community reviewer.
+  closePolicy: MaintenanceClosePolicy
+  selfLabel: string
 }) {
   const [board, setBoard] = useState<Board>(() => groupByStatus(workOrders))
   const [serverSig, setServerSig] = useState(() => signature(workOrders))
@@ -90,6 +101,7 @@ export function KanbanBoard({
     cardId: string
     from: WorkOrderStatus
     card: WorkOrderListItem
+    mode: CloseMode
   } | null>(null)
   const [isPending, startTransition] = useTransition()
 
@@ -192,7 +204,16 @@ export function KanbanBoard({
     // Moving to Closed requires a validator (and a resolution unless already
     // Done, plus an optional note): hold the move and prompt first.
     if (to === 'closed') {
-      setCloseMove({ cardId, from, card })
+      const mode = closeModeFor(closePolicy, {
+        category: card.category,
+        property: card.property,
+        status: from,
+      })
+      if (mode === 'blocked') {
+        setError(MAINTENANCE_CLOSE_BLOCKED_MESSAGE)
+        return
+      }
+      setCloseMove({ cardId, from, card, mode })
       return
     }
 
@@ -274,6 +295,11 @@ export function KanbanBoard({
         }}
         users={users}
         requireResolution={closeMove ? closeMove.from !== 'done' : true}
+        fixedValidator={
+          closeMove?.mode === 'self'
+            ? { id: closePolicy.userId, label: selfLabel }
+            : null
+        }
         pending={isPending}
         onConfirm={({ resolution, validatedBy, note }) => {
           if (!closeMove) return

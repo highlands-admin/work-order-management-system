@@ -70,6 +70,23 @@ export const setDefaultAssigneeSchema = z
 
 export type SetDefaultAssigneeInput = z.infer<typeof setDefaultAssigneeSchema>
 
+export const setMaintenanceReviewerSchema = z
+  .object({
+    property: z.string().regex(PROPERTY_KEY_PATTERN, 'Invalid property'),
+    reviewerId: z.uuid('Invalid user').nullable(),
+    backupId: z.uuid('Invalid user').nullable(),
+  })
+  .refine((v) => v.backupId === null || v.reviewerId !== null, {
+    message: 'Choose the Executive Director before a backup.',
+  })
+  .refine((v) => v.backupId === null || v.backupId !== v.reviewerId, {
+    message: 'The backup must be a different person.',
+  })
+
+export type SetMaintenanceReviewerInput = z.infer<
+  typeof setMaintenanceReviewerSchema
+>
+
 const propertyNameSchema = z
   .string()
   .trim()

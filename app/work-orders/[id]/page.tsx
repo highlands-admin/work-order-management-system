@@ -38,6 +38,12 @@ import {
 } from '@/lib/work-orders/assignable-users'
 import { getProperties } from '@/lib/work-orders/fetch-properties'
 import { marketingDetailRows } from '@/lib/work-orders/marketing-questions'
+import {
+  canReviewWorkOrder,
+  closeModeFor,
+  closePolicyFrom,
+  getMaintenanceReviewers,
+} from '@/lib/work-orders/maintenance-review'
 import { propertyLabel, toPropertyLabels } from '@/lib/work-orders/properties'
 
 import { NotesSection, type NoteRow } from '../notes-section'
@@ -46,6 +52,7 @@ import { ApproveButton } from './approve-button'
 import { BackButton } from './back-button'
 import { RejectButton } from './reject-button'
 import { PriorityControl } from './priority-control'
+import { ReviewPanel } from './review-panel'
 import { StatusControl } from './status-control'
 
 export const metadata: Metadata = { title: 'Work Order' }
@@ -73,6 +80,9 @@ type WorkOrderRow = {
   resolution: string | null
   assigned_to: string | null
   validated_by: string | null
+  reviewer_id: string | null
+  completed_by: string | null
+  review_requested_at: string | null
   created_by: string
   updated_by: string
   reported_by_name: string | null
@@ -122,11 +132,13 @@ export default async function WorkOrderDetailPage({
     { data: notesData },
     { data: activityData },
     attachments,
+    reviewers,
+    { data: isOwner },
   ] = await Promise.all([
     supabase
       .from('work_orders')
       .select(
-        'id, work_order_code, title, category, status, property, unit_number, priority, due_at, description, resolution, assigned_to, validated_by, created_by, updated_by, reported_by_name, reported_by_email, reported_by_phone, it_request_type, marketing_request_type, marketing_request_type_other, marketing_event_name, marketing_target_audience, marketing_target_audience_other, marketing_key_message, marketing_size_format, marketing_size_format_other, marketing_details, rejected_reason, rejected_at, rejected_by, provider, recurring_work_order_id, recurring:recurring_work_orders(frequency, next_due_at), created_at, updated_at'
+        'id, work_order_code, title, category, status, property, unit_number, priority, due_at, description, resolution, assigned_to, validated_by, reviewer_id, completed_by, review_requested_at, created_by, updated_by, reported_by_name, reported_by_email, reported_by_phone, it_request_type, marketing_request_type, marketing_request_type_other, marketing_event_name, marketing_target_audience, marketing_target_audience_other, marketing_key_message, marketing_size_format, marketing_size_format_other, marketing_details, rejected_reason, rejected_at, rejected_by, provider, recurring_work_order_id, recurring:recurring_work_orders(frequency, next_due_at), created_at, updated_at'
       )
       .eq('id', id)
       .maybeSingle<WorkOrderRow>(),
@@ -144,6 +156,8 @@ export default async function WorkOrderDetailPage({
       .order('created_at', { ascending: false })
       .returns<ActivityEvent[]>(),
     fetchWorkOrderAttachments(supabase, id),
+    getMaintenanceReviewers(supabase),
+    supabase.rpc('is_org_owner'),
   ])
 
   if (error) {
@@ -208,6 +222,19 @@ export default async function WorkOrderDetailPage({
     (REJECTABLE_MAIN_STATUSES as readonly WorkOrderStatus[]).includes(
       data.status
     )
+  // Maintenance work orders close through the community reviewer.
+  const closePolicy = closePolicyFrom(
+    reviewers,
+    claims.sub ?? '',
+    role,
+    isOwner === true
+  )
+  const closeMode = closeModeFor(closePolicy, data)
+  const communityReviewer =
+    data.category === 'maintenance'
+      ? reviewers.find((r) => r.property === data.property)
+      : undefined
+  const showReviewPanel = data.status === 'done' && !!communityReviewer
   const isOverdue = computeIsOverdue(data.due_at, data.status)
   const timeZone = await getTimeZone()
   const propertyLabels = toPropertyLabels(await getProperties())
@@ -252,6 +279,11 @@ export default async function WorkOrderDetailPage({
               workOrderId={data.id}
               status={data.status}
               users={assignableUsers}
+              closeMode={closeMode}
+              self={{
+                id: claims.sub ?? '',
+                label: userLabelById[claims.sub ?? ''] ?? 'you',
+              }}
             />
           ) : (
             <StatusBadge
@@ -273,6 +305,27 @@ export default async function WorkOrderDetailPage({
           />
         </div>
       </header>
+
+      {showReviewPanel && communityReviewer ? (
+        <ReviewPanel
+          workOrderId={data.id}
+          reviewerLabel={formatUser(communityReviewer.reviewer_id, userById)}
+          backupLabel={
+            communityReviewer.backup_id
+              ? formatUser(communityReviewer.backup_id, userById)
+              : null
+          }
+          completedByLabel={
+            data.completed_by ? formatUser(data.completed_by, userById) : null
+          }
+          waitingSince={
+            data.review_requested_at
+              ? `on ${formatDateTime(data.review_requested_at, timeZone)}`
+              : null
+          }
+          canReview={canReviewWorkOrder(closePolicy, data)}
+        />
+      ) : null}
 
       {/* Rejection is the most important thing to see, so surface it up top. */}
       {isRejected ? (

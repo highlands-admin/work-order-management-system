@@ -4,7 +4,10 @@ import { redirect } from 'next/navigation'
 
 import { getTimeZone } from '@/lib/datetime/timezone'
 import { createClient } from '@/lib/supabase/server'
-import { fetchAssignableUsers } from '@/lib/work-orders/assignable-users'
+import {
+  fetchAssignableUsers,
+  formatAssigneeLabel,
+} from '@/lib/work-orders/assignable-users'
 import {
   DEFAULT_BOARD_COLUMNS,
   MINE_BOARD_COLUMNS_COOKIE,
@@ -45,6 +48,7 @@ import {
   parseSortCookieValue,
 } from '@/lib/work-orders/list-sort-cookie'
 import { getProperties } from '@/lib/work-orders/fetch-properties'
+import { getMaintenanceClosePolicy } from '@/lib/work-orders/maintenance-review'
 
 import { FilterBar } from '../filter-bar'
 import { WorkOrdersTable, type WorkOrderListItem } from '../work-orders-table'
@@ -121,7 +125,9 @@ export default async function MyWorkOrdersPage({
 
   const supabase = await createClient()
   const { data: claimsData } = await supabase.auth.getClaims()
-  const claims = claimsData?.claims as { sub?: string } | undefined
+  const claims = claimsData?.claims as
+    | { sub?: string; user_role?: string }
+    | undefined
 
   if (!claims?.sub) redirect('/login')
 
@@ -172,6 +178,13 @@ export default async function MyWorkOrdersPage({
   const filtersActive = hasActiveFilters(filters)
   // The board's close flow needs the user directory for the Validated By field.
   const assignableUsers = await fetchAssignableUsers(supabase)
+  const closePolicy = await getMaintenanceClosePolicy(
+    supabase,
+    claims.sub,
+    claims.user_role
+  )
+  const self = assignableUsers.find((u) => u.user_id === claims.sub)
+  const selfLabel = self ? formatAssigneeLabel(self) : 'you'
 
   return (
     <div className="flex flex-col gap-6">
@@ -193,6 +206,8 @@ export default async function MyWorkOrdersPage({
           workOrders={workOrders}
           timeZone={timeZone}
           users={assignableUsers}
+          closePolicy={closePolicy}
+          selfLabel={selfLabel}
           initialColumns={boardColumns}
           initialFilters={filters}
           error={error?.message ?? null}

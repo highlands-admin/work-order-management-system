@@ -20,6 +20,7 @@ import {
 } from '@/lib/schemas/work-order'
 import { cn } from '@/lib/utils'
 import type { AssignableUser } from '@/lib/work-orders/assignable-users'
+import type { CloseMode } from '@/lib/work-orders/maintenance-review'
 
 import { changeWorkOrderStatusAction } from '../actions'
 
@@ -31,10 +32,15 @@ export function StatusControl({
   workOrderId,
   status,
   users,
+  closeMode = 'normal',
+  self,
 }: {
   workOrderId: string
   status: WorkOrderStatus
   users: AssignableUser[]
+  // Maintenance work orders close only through the community reviewer.
+  closeMode?: CloseMode
+  self?: { id: string; label: string }
 }) {
   const [serverStatus, setServerStatus] = useState<WorkOrderStatus>(status)
   const [value, setValue] = useState<WorkOrderStatus>(status)
@@ -112,11 +118,17 @@ export function StatusControl({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {MAIN_TABLE_STATUSES.map((s) => (
-            <SelectItem key={s} value={s}>
-              {STATUS_LABELS[s]}
-            </SelectItem>
-          ))}
+          {MAIN_TABLE_STATUSES.map((s) =>
+            s === 'closed' && closeMode === 'blocked' && value !== 'closed' ? (
+              <SelectItem key={s} value={s} disabled>
+                {STATUS_LABELS[s]} (by the Executive Director)
+              </SelectItem>
+            ) : (
+              <SelectItem key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </SelectItem>
+            )
+          )}
         </SelectContent>
       </Select>
 
@@ -137,6 +149,7 @@ export function StatusControl({
         // A work order already Done carries a resolution; a direct move from
         // Open / In Progress must supply one now.
         requireResolution={serverStatus !== 'done'}
+        fixedValidator={closeMode === 'self' ? self : null}
         pending={isPending}
         onConfirm={({ resolution, validatedBy, note }) => {
           setCloseDialogOpen(false)

@@ -41,6 +41,7 @@ export function CloseDialog({
   onCancel,
   users,
   requireResolution,
+  fixedValidator,
   pending = false,
 }: {
   open: boolean
@@ -53,6 +54,9 @@ export function CloseDialog({
   onCancel?: () => void
   users: AssignableUser[]
   requireResolution: boolean
+  // When set, the closer is recorded as the validator (maintenance reviewers
+  // and organization owners) and the picker is not shown.
+  fixedValidator?: { id: string; label: string } | null
   pending?: boolean
 }) {
   const [resolution, setResolution] = useState('')
@@ -89,7 +93,7 @@ export function CloseDialog({
     if (requireResolution && !trimmed) {
       nextErrors.resolution = 'A resolution is required to close a work order.'
     }
-    if (!validatedBy) {
+    if (!fixedValidator && !validatedBy) {
       nextErrors.validatedBy = 'Select who validated this work order.'
     }
     // The note is optional, but one that is too long would fail server-side
@@ -104,7 +108,7 @@ export function CloseDialog({
     }
     onConfirm({
       resolution: requireResolution ? trimmed : undefined,
-      validatedBy,
+      validatedBy: fixedValidator ? fixedValidator.id : validatedBy,
       note: trimmedNote || undefined,
     })
     reset()
@@ -115,9 +119,11 @@ export function CloseDialog({
       <AlertDialogContent>
         <AlertDialogTitle>Close work order</AlertDialogTitle>
         <AlertDialogDescription>
-          {requireResolution
-            ? 'Add a resolution and record who validated the completed work.'
-            : 'Record who validated the completed work.'}
+          {fixedValidator
+            ? `Closing records ${fixedValidator.label} as the person who validated the work.`
+            : requireResolution
+              ? 'Add a resolution and record who validated the completed work.'
+              : 'Record who validated the completed work.'}
         </AlertDialogDescription>
 
         <div className="flex flex-col gap-4">
@@ -146,6 +152,7 @@ export function CloseDialog({
             </div>
           ) : null}
 
+          {fixedValidator ? null : (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="close-validated-by" className="text-sm font-medium">
               Validated by
@@ -179,6 +186,7 @@ export function CloseDialog({
               <p className="text-sm text-destructive">{errors.validatedBy}</p>
             ) : null}
           </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="close-note" className="text-sm font-medium">

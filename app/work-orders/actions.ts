@@ -9,6 +9,10 @@ import {
   sendWorkOrderAssignmentEmail,
   type AssignmentWorkOrder,
 } from '@/lib/email/send-assignment-notification'
+import {
+  sendReviewRequestEmail,
+  sendSentBackEmail,
+} from '@/lib/email/send-maintenance-review'
 import { sendNoteNotificationEmail } from '@/lib/email/send-note-notification'
 import { sendWorkOrderRejectedEmail } from '@/lib/email/send-rejection-notification'
 import {
@@ -245,6 +249,67 @@ async function addInlineNote(
     created_by: authorId,
   })
   return error ? error.message : null
+}
+
+// Emails the community's reviewer when a maintenance work order reaches
+// Completed. The database has already routed it (reviewer_id) by then.
+// Recurring jobs are left to the daily summary so routine work does not flood
+// the reviewer's inbox. Never throws: the status change already stands.
+async function notifyMaintenanceReviewer(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  workOrderId: string,
+  completedByName: string | null
+): Promise<void> {
+  try {
+    const { data: wo } = await supabase
+      .from('work_orders')
+      .select(
+        'id, work_order_code, title, category, status, property, unit_number, resolution, reviewer_id, recurring_work_order_id'
+      )
+      .eq('id', workOrderId)
+      .maybeSingle<{
+        id: string
+        work_order_code: string
+        title: string
+        category: WorkOrderCategory
+        status: WorkOrderStatus
+        property: Property | null
+        unit_number: string | null
+        resolution: string | null
+        reviewer_id: string | null
+        recurring_work_order_id: string | null
+      }>()
+    if (
+      !wo ||
+      wo.category !== 'maintenance' ||
+      wo.status !== 'done' ||
+      !wo.reviewer_id ||
+      wo.recurring_work_order_id
+    ) {
+      return
+    }
+    const users = await fetchAssignableUsers(supabase)
+    const reviewer = users.find((u) => u.user_id === wo.reviewer_id)
+    if (!reviewer?.email) return
+    const result = await sendReviewRequestEmail({
+      to: reviewer.email,
+      reviewerFirstName: reviewer.first_name,
+      completedByName,
+      resolution: wo.resolution,
+      workOrder: {
+        id: wo.id,
+        code: wo.work_order_code,
+        title: wo.title,
+        propertyName: await resolvePropertyName(wo.property),
+        unitNumber: wo.unit_number,
+      },
+    })
+    if (result.error) {
+      console.error('Failed to send review request', result.error)
+    }
+  } catch (error) {
+    console.error('Failed to send review request', error)
+  }
 }
 
 const FILER_ROLES = ['administrator', 'requester'] as const
@@ -796,6 +861,10 @@ export async function updateWorkOrderAction(
     })
   }
 
+  if (parsed.data.status === 'done' && existing.status !== 'done') {
+    await notifyMaintenanceReviewer(supabase, workOrderId, actorName(claims))
+  }
+
   revalidatePath('/work-orders')
   revalidatePath(`/work-orders/${workOrderId}/edit`)
   redirect('/work-orders?flash=updated')
@@ -892,6 +961,14 @@ export async function transitionWorkOrderStatusAction(
       undefined,
       raw,
       `The status changed, but the note could not be saved: ${noteError}`
+    )
+  }
+
+  if (parsed.data.status === 'done') {
+    await notifyMaintenanceReviewer(
+      supabase,
+      workOrderId,
+      actorName(claims as ActorClaims)
     )
   }
 
@@ -1009,6 +1086,10 @@ export async function changeWorkOrderStatusAction(
     parsed.data.note
   )
 
+  if (parsed.data.status === 'done' && existing.status !== 'done') {
+    await notifyMaintenanceReviewer(supabase, workOrderId, actorName(claims))
+  }
+
   revalidatePath('/work-orders')
   revalidatePath('/work-orders/mine')
   revalidatePath(`/work-orders/${workOrderId}`)
@@ -1021,6 +1102,172 @@ export async function changeWorkOrderStatusAction(
         message: `Status updated, but the note could not be saved: ${noteError}`,
       }
     : { status: 'success' }
+}
+
+// ── Maintenance review ──────────────────────────────────────────────────────
+// A Completed maintenance work order waits for the community's reviewer (its
+// Executive Director, or a backup). The database decides who may close it and
+// records the closer as "Validated by"; these actions are the reviewer's
+// buttons on the work order page and the review list.
+
+type ReviewResult = { status: 'success' | 'error'; message?: string }
+
+function revalidateReview(workOrderId: string): void {
+  revalidatePath('/work-orders')
+  revalidatePath('/work-orders/mine')
+  revalidatePath('/work-orders/review')
+  revalidatePath(`/work-orders/${workOrderId}`)
+}
+
+export async function approveMaintenanceReviewAction(
+  workOrderId: string,
+  note?: string
+): Promise<ReviewResult> {
+  const trimmedNote = note?.trim() || undefined
+  if (trimmedNote && trimmedNote.length > 10000) {
+    return { status: 'error', message: 'The note is too long.' }
+  }
+  const supabase = await createClient()
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const claims = claimsData?.claims as ActorClaims | undefined
+  if (!claims?.sub) return { status: 'error', message: 'You must be signed in.' }
+
+  const { data, error } = await supabase
+    .from('work_orders')
+    .update({
+      status: 'closed',
+      validated_by: claims.sub,
+      updated_by: claims.sub,
+    })
+    .eq('id', workOrderId)
+    .eq('category', 'maintenance')
+    .eq('status', 'done')
+    .select('id')
+  if (error) return { status: 'error', message: error.message }
+  if (!data || data.length === 0) {
+    return {
+      status: 'error',
+      message:
+        'This work order is no longer waiting for review, or you are not its reviewer.',
+    }
+  }
+
+  const noteError = await addInlineNote(supabase, workOrderId, claims.sub, trimmedNote)
+  revalidateReview(workOrderId)
+  return noteError
+    ? { status: 'success', message: `Closed, but the note could not be saved: ${noteError}` }
+    : { status: 'success' }
+}
+
+export async function sendBackMaintenanceReviewAction(
+  workOrderId: string,
+  reason: string
+): Promise<ReviewResult> {
+  const trimmed = reason.trim()
+  if (!trimmed) {
+    return { status: 'error', message: 'Say what still needs to be done.' }
+  }
+  if (trimmed.length > 2000) {
+    return { status: 'error', message: 'The reason is too long.' }
+  }
+  const supabase = await createClient()
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const claims = claimsData?.claims as ActorClaims | undefined
+  if (!claims?.sub) return { status: 'error', message: 'You must be signed in.' }
+
+  const { data: wo } = await supabase
+    .from('work_orders')
+    .select('id, work_order_code, title, property, unit_number, assigned_to, completed_by')
+    .eq('id', workOrderId)
+    .maybeSingle<{
+      id: string
+      work_order_code: string
+      title: string
+      property: Property | null
+      unit_number: string | null
+      assigned_to: string | null
+      completed_by: string | null
+    }>()
+  if (!wo) return { status: 'error', message: 'Work order not found.' }
+
+  // Back to whoever marked it Completed, so the fix returns to the same hands.
+  const technicianId = wo.completed_by ?? wo.assigned_to
+  const { data, error } = await supabase
+    .from('work_orders')
+    .update({
+      status: 'in_progress',
+      assigned_to: technicianId,
+      updated_by: claims.sub,
+    })
+    .eq('id', workOrderId)
+    .eq('category', 'maintenance')
+    .eq('status', 'done')
+    .select('id')
+  if (error) return { status: 'error', message: error.message }
+  if (!data || data.length === 0) {
+    return {
+      status: 'error',
+      message:
+        'This work order is no longer waiting for review, or you are not its reviewer.',
+    }
+  }
+
+  const noteError = await addInlineNote(
+    supabase,
+    workOrderId,
+    claims.sub,
+    `Sent back for more work: ${trimmed}`
+  )
+
+  if (technicianId && technicianId !== claims.sub) {
+    try {
+      const users = await fetchAssignableUsers(supabase)
+      const technician = users.find((u) => u.user_id === technicianId)
+      if (technician?.email) {
+        const result = await sendSentBackEmail({
+          to: technician.email,
+          technicianFirstName: technician.first_name,
+          reviewerName: actorName(claims),
+          reason: trimmed,
+          workOrder: {
+            id: wo.id,
+            code: wo.work_order_code,
+            title: wo.title,
+            propertyName: await resolvePropertyName(wo.property),
+            unitNumber: wo.unit_number,
+          },
+        })
+        if (result.error) console.error('Failed to send sent-back email', result.error)
+      }
+    } catch (err) {
+      console.error('Failed to send sent-back email', err)
+    }
+  }
+
+  revalidateReview(workOrderId)
+  return noteError
+    ? { status: 'success', message: `Sent back, but the reason could not be saved as a note: ${noteError}` }
+    : { status: 'success' }
+}
+
+// Closes several waiting work orders at once from the review list. Each is
+// checked by the database on its own, so one refusal does not stop the rest.
+export async function approveMaintenanceReviewsAction(
+  workOrderIds: string[]
+): Promise<{ closed: number; failed: number; message?: string }> {
+  const ids = Array.from(new Set(workOrderIds)).slice(0, 200)
+  let closed = 0
+  let failed = 0
+  let lastError: string | undefined
+  for (const id of ids) {
+    const result = await approveMaintenanceReviewAction(id)
+    if (result.status === 'success') closed++
+    else {
+      failed++
+      lastError = result.message
+    }
+  }
+  return { closed, failed, message: failed ? lastError : undefined }
 }
 
 // Inline priority change from the detail page. Admin-only: unlike status, the

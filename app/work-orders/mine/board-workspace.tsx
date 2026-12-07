@@ -6,6 +6,7 @@ import type { WorkOrderStatus } from '@/lib/schemas/work-order'
 import type { AssignableUser } from '@/lib/work-orders/assignable-users'
 import { writeBoardColumnsCookie } from '@/lib/work-orders/board-columns-cookie'
 import type { WorkOrderFilters } from '@/lib/work-orders/filters'
+import type { MaintenanceClosePolicy } from '@/lib/work-orders/maintenance-review'
 import type { PropertyOption } from '@/lib/work-orders/properties'
 
 import { FilterBar } from '../filter-bar'
@@ -26,6 +27,8 @@ export function BoardWorkspace({
   initialFilters,
   emptyMessage,
   error,
+  closePolicy,
+  selfLabel,
 }: {
   workOrders: WorkOrderListItem[]
   properties: PropertyOption[]
@@ -35,6 +38,8 @@ export function BoardWorkspace({
   initialFilters: WorkOrderFilters
   emptyMessage: string
   error: string | null
+  closePolicy: MaintenanceClosePolicy
+  selfLabel: string
 }) {
   const [visibleColumns, setVisibleColumns] =
     useState<WorkOrderStatus[]>(initialColumns)
@@ -66,6 +71,8 @@ export function BoardWorkspace({
         users={users}
         visibleColumns={visibleColumns}
         emptyMessage={emptyMessage}
+        closePolicy={closePolicy}
+        selfLabel={selfLabel}
       />
     </>
   )

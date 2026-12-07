@@ -12,8 +12,10 @@ import {
   invitationIdSchema,
   setCategoryApproversSchema,
   setDefaultAssigneeSchema,
+  setMaintenanceReviewerSchema,
   type SetCategoryApproversInput,
   type SetDefaultAssigneeInput,
+  type SetMaintenanceReviewerInput,
 } from '@/lib/schemas/admin'
 import { createClient } from '@/lib/supabase/server'
 
@@ -347,5 +349,49 @@ export async function setDefaultAssigneeAction(
 
   revalidatePath('/admin/default-assignees')
   revalidatePath('/work-orders/submissions')
+  return null
+}
+
+// Sets (or clears) who reviews a community's Completed maintenance work orders:
+// its Executive Director and an optional backup. Clearing the Executive
+// Director removes the row, and the community falls back to administrators
+// closing its maintenance work orders.
+export async function setMaintenanceReviewerAction(
+  input: SetMaintenanceReviewerInput
+): Promise<string | null> {
+  const parsed = setMaintenanceReviewerSchema.safeParse(input)
+  if (!parsed.success) {
+    return parsed.error.issues[0]?.message ?? 'Invalid reviewer.'
+  }
+
+  let supabase
+  try {
+    ({ supabase } = await requireAdmin())
+  } catch (err) {
+    return (err as Error).message
+  }
+
+  const { property, reviewerId, backupId } = parsed.data
+  if (!reviewerId) {
+    const { error } = await supabase
+      .from('maintenance_reviewers')
+      .delete()
+      .eq('property', property)
+    if (error) return error.message
+  } else {
+    const { data: orgId } = await supabase.rpc('current_org_id')
+    const { error } = await supabase.from('maintenance_reviewers').upsert(
+      {
+        organization_id: orgId,
+        property,
+        reviewer_id: reviewerId,
+        backup_id: backupId,
+      },
+      { onConflict: 'organization_id,property' }
+    )
+    if (error) return error.message
+  }
+
+  revalidatePath('/admin/maintenance-reviewers')
   return null
 }

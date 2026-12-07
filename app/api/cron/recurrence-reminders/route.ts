@@ -8,6 +8,7 @@ import {
   type WorkOrderStatus,
 } from '@/lib/schemas/work-order'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { sendMaintenanceReviewDigests } from '@/lib/work-orders/review-digest'
 
 // Triggered daily by pg_cron via pg_net (see the schedule_recurring_jobs
 // migration). The RPC returns one row per (occurrence, alert lead time) that is
@@ -131,11 +132,19 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
   }
 
+  // Daily summary for maintenance reviewers, on the same once-a-day run.
+  const reviewDigest = await sendMaintenanceReviewDigests(supabase)
+  if (reviewDigest.error) {
+    console.error('maintenance_reviews_pending failed', reviewDigest.error)
+  }
+
   return NextResponse.json({
     alerts: rows.length,
     workOrders: byWorkOrder.size,
     emailsSent,
     emailsFailed,
     skipped,
+    reviewDigests: reviewDigest.digests,
+    reviewDigestsFailed: reviewDigest.failed,
   })
 }

@@ -22,6 +22,11 @@ import {
 } from '@/lib/work-orders/assignable-users'
 import { getProperties } from '@/lib/work-orders/fetch-properties'
 
+import {
+  canCloseWorkOrder,
+  getMaintenanceClosePolicy,
+} from '@/lib/work-orders/maintenance-review'
+
 import { EditWorkOrderForm } from './edit-work-order-form'
 import { TransitionStatusForm } from './transition-status-form'
 
@@ -128,13 +133,26 @@ export default async function EditWorkOrderPage({
   // is out of the main table: admins keep the full set there to manage
   // approvals, and non-admin editors are locked to the current state.
   const isApproved = data.status !== 'pending' && data.status !== 'rejected'
-  const allowedStatuses: WorkOrderStatus[] = isApproved
+  const baseStatuses: WorkOrderStatus[] = isApproved
     ? [...MAIN_TABLE_STATUSES]
     : isAdmin
       ? [...WORK_ORDER_STATUSES]
       : data.status === 'pending'
         ? ['pending']
         : ['rejected']
+  // Maintenance work orders close only through the community reviewer, so
+  // Closed is offered only to people the database will let close it.
+  const closePolicy = await getMaintenanceClosePolicy(
+    supabase,
+    claims.sub ?? '',
+    role
+  )
+  const allowedStatuses = baseStatuses.filter(
+    (s) =>
+      s !== 'closed' ||
+      data.status === 'closed' ||
+      canCloseWorkOrder(closePolicy, data)
+  )
 
   // Roles that cannot act on the work order at all do not get the section.
   const notesSection =
