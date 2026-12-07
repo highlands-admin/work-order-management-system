@@ -7,6 +7,7 @@ import {
   RiCloseCircleLine,
   RiLoopRightLine,
   RiNotification3Line,
+  RiShieldUserLine,
   RiUserReceivedLine,
   type RemixiconComponentType,
 } from '@remixicon/react'
@@ -41,6 +42,11 @@ const TYPE_META: Record<
   assigned: {
     icon: RiUserReceivedLine,
     className: 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300',
+  },
+  review_requested: {
+    icon: RiShieldUserLine,
+    className:
+      'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
   },
   approved: {
     icon: RiCheckboxCircleLine,

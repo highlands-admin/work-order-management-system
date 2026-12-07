@@ -36,6 +36,7 @@ const FIELD_LABELS: Record<string, string> = {
   assigned_to: 'Assignee',
   assignee_name: 'Assignee',
   validated_by: 'Validated by',
+  reviewer_id: 'Waiting for review by',
   reported_by_name: 'Reporter name',
   reported_by_email: 'Reporter email',
   reported_by_phone: 'Reporter phone',
@@ -74,6 +75,10 @@ const HIDDEN_FIELDS = new Set([
   'rejected_by',
   'search_text',
   'assigned_to',
+  // Maintenance review bookkeeping: the status change and its actor already
+  // say who completed the work and when.
+  'completed_by',
+  'review_requested_at',
 ])
 
 // What a field reads as when it's cleared to empty, keyed by field. People-type
@@ -83,6 +88,7 @@ const EMPTY_LABELS: Record<string, string> = {
   assigned_to: 'Unassigned',
   assignee_name: 'Unassigned',
   validated_by: 'No one',
+  reviewer_id: 'No one',
   rejected_by: 'No one',
   reported_by_name: 'No one',
 }
@@ -306,6 +312,7 @@ function formatValue(
     case 'assigned_to':
     case 'rejected_by':
     case 'validated_by':
+    case 'reviewer_id':
       return userLabelById[String(value)] ?? String(value).slice(0, 8)
     case 'due_at':
     case 'rejected_at':
