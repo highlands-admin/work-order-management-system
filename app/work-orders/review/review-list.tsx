@@ -110,7 +110,7 @@ export function ReviewList({
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
-              className="size-4 accent-emerald-700"
+              className="size-4 shrink-0 accent-emerald-700"
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
               disabled={selected.size === 0}

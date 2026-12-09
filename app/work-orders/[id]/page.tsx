@@ -509,7 +509,7 @@ export default async function WorkOrderDetailPage({
                   <span className="text-muted-foreground">Unassigned</span>
                 )}
               </DetailItem>
-              {data.validated_by ? (
+              {data.validated_by && data.status === 'closed' ? (
                 <DetailItem label="Validated by">
                   {formatUser(data.validated_by, userById)}
                 </DetailItem>
