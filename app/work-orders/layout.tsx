@@ -34,6 +34,7 @@ export default async function WorkOrdersLayout({
   const cookieStore = await cookies()
   const defaultOpen = cookieStore.get('sidebar_state')?.value !== 'false'
   const timeZone = await getTimeZone()
+  const { data: reviewCount } = await supabase.rpc('my_maintenance_review_count')
 
   return (
     <SidebarProvider defaultOpen={defaultOpen}>
@@ -41,7 +42,10 @@ export default async function WorkOrdersLayout({
       <Suspense fallback={null}>
         <ToastFlash />
       </Suspense>
-      <AppSidebar userRole={claims.user_role} />
+      <AppSidebar
+        userRole={claims.user_role}
+        initialReviewCount={typeof reviewCount === 'number' ? reviewCount : null}
+      />
       <SidebarInset>
         {/* Screen-only chrome. The sidebar and its rail are hidden for print
             by the data-slot rules in globals.css; this bar is ours to mark. */}

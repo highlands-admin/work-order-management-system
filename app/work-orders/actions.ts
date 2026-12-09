@@ -1190,8 +1190,9 @@ export async function sendBackMaintenanceReviewAction(
     }>()
   if (!wo) return { status: 'error', message: 'Work order not found.' }
 
-  // Back to whoever marked it Completed, so the fix returns to the same hands.
-  const technicianId = wo.completed_by ?? wo.assigned_to
+  // Back to the technician it is assigned to (or, if nobody is assigned, the
+  // person who marked it Completed), so the fix returns to the same hands.
+  const technicianId = wo.assigned_to ?? wo.completed_by
   const { data, error } = await supabase
     .from('work_orders')
     .update({

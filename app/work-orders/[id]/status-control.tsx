@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { CloseDialog } from '@/components/work-orders/close-dialog'
 import { ResolutionDialog } from '@/components/work-orders/resolution-dialog'
+import { announceReviewCountChanged } from '@/lib/work-orders/review-events'
 import { STATUS_COLOR } from '@/components/work-orders/work-order-badge'
 import {
   MAIN_TABLE_STATUSES,
@@ -34,6 +35,7 @@ export function StatusControl({
   users,
   closeMode = 'normal',
   self,
+  reviewNotice = null,
 }: {
   workOrderId: string
   status: WorkOrderStatus
@@ -41,6 +43,7 @@ export function StatusControl({
   // Maintenance work orders close only through the community reviewer.
   closeMode?: CloseMode
   self?: { id: string; label: string }
+  reviewNotice?: string | null
 }) {
   const [serverStatus, setServerStatus] = useState<WorkOrderStatus>(status)
   const [value, setValue] = useState<WorkOrderStatus>(status)
@@ -74,6 +77,7 @@ export function StatusControl({
         setValue(previous)
         toast.error(result.message ?? 'Could not update the status.')
       } else {
+        announceReviewCountChanged()
         // A message on success means the status changed but something after it
         // did not, such as the optional note.
         toast.success(
@@ -133,6 +137,7 @@ export function StatusControl({
       </Select>
 
       <ResolutionDialog
+        reviewNotice={reviewNotice}
         open={doneDialogOpen}
         onOpenChange={setDoneDialogOpen}
         pending={isPending}

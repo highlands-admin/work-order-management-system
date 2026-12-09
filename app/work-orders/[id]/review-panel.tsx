@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { announceReviewCountChanged } from '@/lib/work-orders/review-events'
 
 import {
   approveMaintenanceReviewAction,
@@ -50,6 +51,7 @@ export function ReviewPanel({
       if (result.status === 'error') {
         toast.error(result.message ?? 'Could not close the work order.')
       } else {
+        announceReviewCountChanged()
         toast.success(result.message ?? 'Approved and closed.')
       }
     })
@@ -65,6 +67,7 @@ export function ReviewPanel({
       if (result.status === 'error') {
         setReasonError(result.message ?? 'Could not send it back.')
       } else {
+        announceReviewCountChanged()
         setSendBackOpen(false)
         setReason('')
         toast.success(result.message ?? 'Sent back to maintenance.')
@@ -142,8 +145,8 @@ export function ReviewPanel({
         <AlertDialogContent>
           <AlertDialogTitle>Send back to maintenance</AlertDialogTitle>
           <AlertDialogDescription>
-            It goes back to In Progress, assigned to the person who completed
-            it, and they are emailed your reason.
+            It goes back to In Progress for the person it is assigned to, and
+            they are emailed your reason.
           </AlertDialogDescription>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="send-back-reason" className="text-sm font-medium">

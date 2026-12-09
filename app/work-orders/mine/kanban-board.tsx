@@ -22,10 +22,12 @@ import { CloseDialog } from '@/components/work-orders/close-dialog'
 import {
   MAINTENANCE_CLOSE_BLOCKED_MESSAGE,
   closeModeFor,
+  isUnderMaintenanceReview,
   type CloseMode,
   type MaintenanceClosePolicy,
 } from '@/lib/work-orders/maintenance-review'
 import { ResolutionDialog } from '@/components/work-orders/resolution-dialog'
+import { announceReviewCountChanged } from '@/lib/work-orders/review-events'
 import { PriorityBadge } from '@/components/work-orders/work-order-badge'
 import { formatDate } from '@/lib/datetime/format'
 import {
@@ -169,7 +171,10 @@ export function KanbanBoard({
           [from]: [{ ...card, status: from }, ...prev[from]],
         }))
         setError(result.message ?? 'Could not update the status.')
-      } else if (result.message) {
+        return
+      }
+      announceReviewCountChanged()
+      if (result.message) {
         // The move succeeded but something after it did not, such as the
         // optional note the close dialog collects.
         setError(result.message)
@@ -270,6 +275,11 @@ export function KanbanBoard({
       )}
 
       <ResolutionDialog
+        reviewNotice={
+          doneMove && isUnderMaintenanceReview(closePolicy, doneMove.card)
+            ? 'Once saved, it goes to the community’s Executive Director to review and close.'
+            : null
+        }
         open={doneMove !== null}
         onOpenChange={(open) => {
           if (!open) setDoneMove(null)

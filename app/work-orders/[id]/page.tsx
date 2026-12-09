@@ -282,6 +282,11 @@ export default async function WorkOrderDetailPage({
               status={data.status}
               users={assignableUsers}
               closeMode={closeMode}
+              reviewNotice={
+                communityReviewer
+                  ? `Once saved, it goes to ${formatUser(communityReviewer.reviewer_id, userById)} to review and close.`
+                  : null
+              }
               self={{
                 id: claims.sub ?? '',
                 label: userLabelById[claims.sub ?? ''] ?? 'you',

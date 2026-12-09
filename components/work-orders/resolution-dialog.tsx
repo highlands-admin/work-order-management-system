@@ -22,12 +22,15 @@ export function ResolutionDialog({
   onConfirm,
   onCancel,
   pending = false,
+  reviewNotice = null,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   onConfirm: (resolution: string) => void
   onCancel?: () => void
   pending?: boolean
+  // Maintenance only: who reviews and closes the work order after this step.
+  reviewNotice?: string | null
 }) {
   const [resolution, setResolution] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -63,6 +66,11 @@ export function ResolutionDialog({
           Describe how this work order was resolved. This is required to mark it
           completed.
         </AlertDialogDescription>
+        {reviewNotice ? (
+          <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-800">
+            {reviewNotice}
+          </p>
+        ) : null}
         <Textarea
           autoFocus
           rows={4}

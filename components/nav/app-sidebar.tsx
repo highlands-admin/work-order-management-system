@@ -30,6 +30,7 @@ import {
 
 import { buttonVariants } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
+import { REVIEW_COUNT_CHANGED_EVENT } from '@/lib/work-orders/review-events'
 import { cn } from '@/lib/utils'
 import {
   Sidebar,
@@ -93,8 +94,14 @@ const adminItems: NavItem[] = [
 
 export function AppSidebar({
   userRole,
+  initialReviewCount = null,
   ...props
-}: { userRole: string | undefined } & ComponentProps<typeof Sidebar>) {
+}: {
+  userRole: string | undefined
+  // From the server layout, so the review link renders on first paint instead
+  // of popping in (and shifting the menu) after a client fetch.
+  initialReviewCount?: number | null
+} & ComponentProps<typeof Sidebar>) {
   const pathname = usePathname()
   const { isMobile, setOpenMobile } = useSidebar()
 
@@ -118,20 +125,31 @@ export function AppSidebar({
   }, [pathname])
 
   // Maintenance reviewers (community Executive Directors and backups) get a
-  // "Waiting for My Review" link with the count. The RPC returns null for
-  // people who review no community, which hides the link.
-  const [reviewCount, setReviewCount] = useState<number | null>(null)
+  // "My Reviews" link with the count. The RPC returns null for people who
+  // review no community, which hides the link. Seeded by the server layout,
+  // then refreshed on navigation and whenever a review action finishes.
+  const [reviewCount, setReviewCount] = useState<number | null>(
+    initialReviewCount
+  )
+  const [reviewRefresh, setReviewRefresh] = useState(0)
+  useEffect(() => {
+    const bump = () => setReviewRefresh((n) => n + 1)
+    window.addEventListener(REVIEW_COUNT_CHANGED_EVENT, bump)
+    return () => window.removeEventListener(REVIEW_COUNT_CHANGED_EVENT, bump)
+  }, [])
   useEffect(() => {
     let active = true
     createClient()
       .rpc('my_maintenance_review_count')
-      .then(({ data }) => {
-        if (active) setReviewCount(typeof data === 'number' ? data : null)
+      .then(({ data, error }) => {
+        if (active && !error) {
+          setReviewCount(typeof data === 'number' ? data : null)
+        }
       })
     return () => {
       active = false
     }
-  }, [pathname])
+  }, [pathname, reviewRefresh])
 
   // Whether to show the Platform group. This only decides the link; the
   // /platform layout checks super admin status on the server.
@@ -267,7 +285,7 @@ export function AppSidebar({
               {reviewCount !== null ? (
                 <NavMenuItem
                   item={{
-                    title: 'Waiting for My Review',
+                    title: 'My Reviews',
                     href: '/work-orders/review',
                     icon: RiShieldUserLine,
                   }}

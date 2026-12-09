@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { formatDateTime, formatRelative } from '@/lib/datetime/format'
+import { announceReviewCountChanged } from '@/lib/work-orders/review-events'
 
 import { approveMaintenanceReviewsAction } from '../actions'
 
@@ -73,6 +74,7 @@ export function ReviewList({
           `${result.failed} could not be closed${result.message ? `: ${result.message}` : '.'}`
         )
       }
+      announceReviewCountChanged()
       setSelected(new Set())
       setConfirmed(false)
     })
@@ -162,7 +164,7 @@ export function ReviewList({
                     title={formatDateTime(item.waitingSince, timeZone)}
                     suppressHydrationWarning
                   >
-                    waiting {formatRelative(item.waitingSince, timeZone).replace(' ago', '')}
+                    Completed {formatRelative(item.waitingSince, timeZone)}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
